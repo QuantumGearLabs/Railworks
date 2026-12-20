@@ -662,7 +662,7 @@ function drawMap(){
  const gridMetres=localMap?(mapZoom===2?100:200):1000,spacing=gridMetres*mapTransform.scale;
  ctx.strokeStyle='#263c46';ctx.lineWidth=.6;ctx.beginPath();if(spacing>6){for(let x=((mapTransform.x-mapTransform.cx*mapTransform.scale)%spacing+spacing)%spacing;x<MAP_W;x+=spacing){ctx.moveTo(x,0);ctx.lineTo(x,MAP_H);}for(let y=((mapTransform.y-mapTransform.cz*mapTransform.scale)%spacing+spacing)%spacing;y<MAP_H;y+=spacing){ctx.moveTo(0,y);ctx.lineTo(MAP_W,y);}}ctx.stroke();
  const highlighted=line=>line.tracks.includes(active)||(recyclingSidingRequested&&line.kind==='recycling');for(const line of mapPaths.filter(p=>!highlighted(p)))mapLine(line,false);for(const line of mapPaths.filter(highlighted))mapLine(line,true);
- drawEmergencyPossessions();if(airCargoPad){const [x,y]=mapPoint(airCargoPad.point);if(mapVisible(x,y,8)){ctx.fillStyle='#ffd36c';ctx.fillRect(x-4,y-4,8,8);mapLabel('Air cargo receiving',x,y,'#ffd36c',8);}}if(airManualMission?.cargo){const p=airCargoTarget(airManualMission);if(p){const [x,y]=mapPoint(p);if(mapVisible(x,y,8)){ctx.fillStyle='#ffcf65';ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();mapLabel(airManualMission.cargo.stage==='pickup'?'Debris basket':'Air cargo delivery',x,y,'#ffcf65',10);}}}if(roadGarage){const [x,y]=mapPoint(roadGarage.point);if(mapVisible(x,y,8)){ctx.fillStyle='#76e4bb';ctx.fillRect(x-4,y-4,8,8);mapLabel('Road rescue garage',x,y,'#76e4bb',7);}}if(activeWorksite?.roadRecovery||activeWorksite?.roadFreeDrive){const [x,y]=mapPoint(activeWorksite.target);if(mapVisible(x,y,8)){ctx.fillStyle='#ffcc66';ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();mapLabel(activeWorksite.roadFreeDrive&&!activeWorksite.chosen?'Garage return':'Road rescue target',x,y,'#ffcc66',10);}}const preferred=preferredMapStop(loc);
+ drawEmergencyPossessions();if(airCargoPad){const [x,y]=mapPoint(airCargoPad.point);if(mapVisible(x,y,8)){ctx.fillStyle='#ffd36c';ctx.fillRect(x-4,y-4,8,8);mapLabel('Air cargo receiving',x,y,'#ffd36c',8);}}if(airManualMission?.cargo){const p=airCargoTarget(airManualMission);if(p){const [x,y]=mapPoint(p);if(mapVisible(x,y,8)){ctx.fillStyle='#ffcf65';ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();mapLabel(airManualMission.cargo.stage==='pickup'?'Debris basket':'Air cargo delivery',x,y,'#ffcf65',10);}}}if(roadGarage){const [x,y]=mapPoint(roadGarage.point);if(mapVisible(x,y,8)){ctx.fillStyle='#76e4bb';ctx.fillRect(x-4,y-4,8,8);mapLabel('Road rescue garage',x,y,'#76e4bb',7);}}if(activeWorksite?.roadRecovery||activeWorksite?.roadFreeDrive&&activeWorksite.chosen){const [x,y]=mapPoint(activeWorksite.target);if(mapVisible(x,y,8)){ctx.fillStyle='#ffcc66';ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.fill();mapLabel('Road rescue target',x,y,'#ffcc66',10);}}if(activeWorksite?.roadFreeDrive){const [x,y]=mapPoint(activeWorksite.dock);if(mapVisible(x,y,8)){ctx.fillStyle='#69e7a3';ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fill();mapLabel('Train return',x,y,'#69e7a3',8);}}const preferred=preferredMapStop(loc);
  for(const st of mapStops){const [x,y]=mapPoint(st.p);if(!mapVisible(x,y,9))continue;mapStationSymbol(st,x,y,st===preferred);if(st===preferred)mapLabel(st.name,x,y,'#f4f7fa',9);else if(localMap||st.kind==='cargo'||st.kind==='depot'||st.tracks.includes(active))mapLabel(st.name,x,y,st.kind==='cargo'?'#efc49c':'#c7d7de',st.kind==='depot'?4:2);}
  // Only the nearby view contains AI vehicles, rendered as oriented train bars, not dots.
  if(localMap||mapShowNetworkTraffic){const visible=[];for(const bot of bots){if(bot.finished||bot.wrecked)continue;const [x,y]=mapPoint(bot.cars[0].position);if(!mapVisible(x,y,7))continue;visible.push({bot,x,y,same:signalPosition(bot)?.track===active});}visible.sort((a,b)=>Number(b.same)-Number(a.same)||a.bot.cars[0].position.distanceTo(cars[0].position)-b.bot.cars[0].position.distanceTo(cars[0].position));const placed=[];for(const item of visible){if(placed.some(p=>(p.x-item.x)**2+(p.y-item.y)**2<8**2))continue;mapTrainMarker(item.bot.cars[0],item.same?'#ffc478':'#829aa7',false,1,item.bot.speed<.35);placed.push(item);}}
@@ -938,7 +938,7 @@ function initRescueUI(){
  addEventListener('keydown',e=>{if(!aircraftMode&&!activeWorksite&&e.code==='KeyM'){clearanceCraneHeld=true;e.preventDefault();return;}if(!aircraftMode)return;if(e.code==='KeyP'||e.code==='KeyY'||e.code==='KeyN'||e.code==='KeyT')return;e.preventDefault();e.stopImmediatePropagation();if(!e.repeat&&e.code==='KeyR')aircraftResponse();else if(!e.repeat&&e.code==='KeyB'&&airManualMission?.cargo)airCargoAction();else if(!e.repeat&&e.code==='KeyV')returnToRail();else if(!e.repeat&&e.code==='KeyL'&&playerAircraft?.kind==='plane')toggleLandingAssist();else aircraftKeys.add(e.code);},true);addEventListener('keyup',e=>{aircraftKeys.delete(e.code);if(e.code==='KeyM')clearanceCraneHeld=false;},true);addEventListener('blur',()=>{aircraftKeys.clear();clearanceCraneHeld=false;});
  initWorksiteUI();initSirenUI();initIncidentBoard();initSelfRecoveryUI();initRoadGarageUI();initFleetShop();initProgressSave();
 }
-function updateRescueUI(){if(selfRecoveryButton)selfRecoveryButton.disabled=health===100||v>.25||!!rescueJob||!!selfRecoveryMission||aircraftMode;if(roadGarageButton){roadGarageButton.disabled=v>.25||!!activeWorksite||aircraftMode||crashed||!!rescueJob;roadGarageButton.textContent=roadStandby?'Road rescue · '+ROAD_ROLES[roadStandby].name:'Road rescue garage';}updateRoadGarageFleet();if(roadPaidButton)roadPaidButton.disabled=health===100||v>.25||!!rescueJob||!!selfRecoveryMission||aircraftMode;if(!rescueFlightPanel)return;rescueFlightPanel.style.display=aircraftMode?'block':'none';if(airCancelButton)airCancelButton.style.display=aircraftMode&&airManualMission&&!airManualMission.cargo?'inline-block':'none';if(aircraftMode){const a=playerAircraft,p=a.rig.root.position;const landingButton=$('planeLandingButton');if(landingButton){landingButton.style.display=a.kind==='plane'?'inline-block':'none';landingButton.textContent=a.landing?'Cancel assisted landing (L)':'Return & land (L)';}rescueFlightLabel.textContent=(a.spec?a.spec.name.toUpperCase():a.kind==='plane'?'RESCUE AIRCRAFT':'RESCUE HELICOPTER')+' · '+Math.round(Math.abs(a.speed)*3.6)+' km/h · '+Math.round(p.y)+' m '+(a.landed?'· LANDED':'')+(emergency?'\n'+(emergency.major?'MAJOR · ':'')+emergency.kind+' · '+Math.round(Math.hypot(emergency.g.position.x-p.x,emergency.g.position.z-p.z))+' m · '+routeTrackName(incidentTrack(emergency)):'\nWaiting for dispatch')+'\nW/S speed · A/D steer · Space take off / climb · Shift descend\n'+(a.kind==='plane'?(a.landing?'RETURNING TO RUNWAY — '+a.landing.stage:'Plane holds altitude when no climb/descent key is pressed. L returns and lands.'):'Land near the emergency to operate the ground rescue vehicle yourself.');if(airManualMission?.cargo){const c=airManualMission.cargo;rescueFlightLabel.textContent+='\n'+airCargoHUD(airManualMission);if(airResponseButton){airResponseButton.textContent=c.stage==='pickup'?'Attach basket (B / R)':c.stage==='carrying'?'Release at recycling pad (B / R)':'Cargo transfer in progress';airResponseButton.disabled=!['pickup','carrying'].includes(c.stage);}if(landingButton&&airCargoCarrier(a))landingButton.style.display='none';}else{if(airResponseButton){airResponseButton.textContent='Deploy rescue / drop supplies (R)';airResponseButton.disabled=false;}if(airManualMission)rescueFlightLabel.textContent+='\n'+(airManualMission.ready?'Equipment ready — land and stop, then R to control rescue vehicle':'Rescue equipment descending — return to runway');}}}
+function updateRescueUI(){if(selfRecoveryButton)selfRecoveryButton.disabled=health===100||v>.25||!!rescueJob||!!selfRecoveryMission||aircraftMode;if(roadGarageButton){roadGarageButton.disabled=v>.25||!!activeWorksite||aircraftMode||crashed||!!rescueJob;roadGarageButton.textContent=roadStandby?'Deploy / resume road vehicle':'Deploy road vehicle';}updateRoadGarageFleet();if(roadPaidButton)roadPaidButton.disabled=health===100||v>.25||!!rescueJob||!!selfRecoveryMission||aircraftMode;if(!rescueFlightPanel)return;rescueFlightPanel.style.display=aircraftMode?'block':'none';if(airCancelButton)airCancelButton.style.display=aircraftMode&&airManualMission&&!airManualMission.cargo?'inline-block':'none';if(aircraftMode){const a=playerAircraft,p=a.rig.root.position;const landingButton=$('planeLandingButton');if(landingButton){landingButton.style.display=a.kind==='plane'?'inline-block':'none';landingButton.textContent=a.landing?'Cancel assisted landing (L)':'Return & land (L)';}rescueFlightLabel.textContent=(a.spec?a.spec.name.toUpperCase():a.kind==='plane'?'RESCUE AIRCRAFT':'RESCUE HELICOPTER')+' · '+Math.round(Math.abs(a.speed)*3.6)+' km/h · '+Math.round(p.y)+' m '+(a.landed?'· LANDED':'')+(emergency?'\n'+(emergency.major?'MAJOR · ':'')+emergency.kind+' · '+Math.round(Math.hypot(emergency.g.position.x-p.x,emergency.g.position.z-p.z))+' m · '+routeTrackName(incidentTrack(emergency)):'\nWaiting for dispatch')+'\nW/S speed · A/D steer · Space take off / climb · Shift descend\n'+(a.kind==='plane'?(a.landing?'RETURNING TO RUNWAY — '+a.landing.stage:'Plane holds altitude when no climb/descent key is pressed. L returns and lands.'):'Land near the emergency to operate the ground rescue vehicle yourself.');if(airManualMission?.cargo){const c=airManualMission.cargo;rescueFlightLabel.textContent+='\n'+airCargoHUD(airManualMission);if(airResponseButton){airResponseButton.textContent=c.stage==='pickup'?'Attach basket (B / R)':c.stage==='carrying'?'Release at recycling pad (B / R)':'Cargo transfer in progress';airResponseButton.disabled=!['pickup','carrying'].includes(c.stage);}if(landingButton&&airCargoCarrier(a))landingButton.style.display='none';}else{if(airResponseButton){airResponseButton.textContent='Deploy rescue / drop supplies (R)';airResponseButton.disabled=false;}if(airManualMission)rescueFlightLabel.textContent+='\n'+(airManualMission.ready?'Equipment ready — land and stop, then R to control rescue vehicle':'Rescue equipment descending — return to runway');}}}
 
 // V55 rail works: salvage physically follows its wagon, then passes through a recycling line.
 function isDutyVehicle(){return DUTY_MODELS.includes(playerModel);}
@@ -2109,10 +2109,10 @@ function beginRoadRescue(role,chosen=roadTarget(),roadDriver=null){
 function openRoadGarage(){
  if(activeWorksite||aircraftMode||rescueJob||selfRecoveryMission||crashed||v>.25){$('status').textContent='Stop your train before using the road rescue fleet. For your own wreck, choose Free self-recovery.';return false;}
  if(!roadGarageMenu)return false;const chosen=roadTarget(),data=chosen?rescueTargetFor(chosen.kind,chosen.target):null;roadGarageMenu.replaceChildren();
- const title=document.createElement('h2');title.textContent='ROAD RESCUE GARAGE';roadGarageMenu.append(title);
- const desc=document.createElement('p');desc.textContent='Choose any vehicle to drive out of its garage bay. Patrol freely or drive to an incident and press R to respond.'+(chosen?' Selected incident: '+(chosen.target.kind||'Damaged train')+'.':'');roadGarageMenu.append(desc);
- for(const [role,spec] of Object.entries(ROAD_ROLES)){if(!fleetOwns(role))continue;const b=document.createElement('button');b.className='selfRecoveryChoice';b.textContent=(roadParkedFleet.has(role)?'Resume ':'Drive ')+spec.name+' · '+Math.round(spec.speed*3.6)+' km/h';b.onclick=()=>beginRoadFreeDrive(role);roadGarageMenu.append(b);}
- if(chosen){const role=roadRoleFor(data.kind),quick=document.createElement('button');quick.className='selfRecoveryChoice';quick.textContent='Dispatch directly to incident · '+ROAD_ROLES[role].name;quick.onclick=()=>beginRoadRescue(role,chosen);roadGarageMenu.append(quick);}
+ const title=document.createElement('h2');title.textContent='DEPLOY FROM TRAIN';roadGarageMenu.append(title);
+ const desc=document.createElement('p');desc.textContent='Deploy a vehicle at the nearest clear shoulder beside your stopped train. Drive to an incident and press R to respond.'+(chosen?' Selected incident: '+(chosen.target.kind||'Damaged train')+'.':'');roadGarageMenu.append(desc);
+ for(const [role,spec] of Object.entries(ROAD_ROLES)){if(!fleetOwns(role))continue;const b=document.createElement('button');b.className='selfRecoveryChoice';b.textContent=(roadParkedFleet.has(role)?'Resume parked ':'Deploy ')+spec.name+' · '+Math.round(spec.speed*3.6)+' km/h';b.onclick=()=>beginRoadFreeDrive(role);roadGarageMenu.append(b);}
+ if(chosen){const role=roadRoleFor(data.kind),quick=document.createElement('button');quick.className='selfRecoveryChoice';quick.textContent='Recommended · '+ROAD_ROLES[role].name;quick.onclick=()=>beginRoadFreeDrive(role);roadGarageMenu.append(quick);}
  const cancel=document.createElement('button');cancel.textContent='Cancel';cancel.onclick=()=>roadGarageMenu.style.display='none';roadGarageMenu.append(cancel);roadGarageMenu.style.display='block';return true;
 }
 function updateRoadGarageFleet(){
@@ -2123,9 +2123,9 @@ function updateRoadGarageFleet(){
 }
 function initRoadGarageUI(){
  roadGarageMenu=document.createElement('div');roadGarageMenu.className='selfRecoveryMenu';roadGarageMenu.style.display='none';document.body.append(roadGarageMenu);
- roadGarageButton=document.createElement('button');roadGarageButton.textContent='Road rescue garage';roadGarageButton.onclick=openRoadGarage;$('repair').after(roadGarageButton);
+ roadGarageButton=document.createElement('button');roadGarageButton.textContent='Deploy road vehicle';roadGarageButton.onclick=openRoadGarage;$('repair').after(roadGarageButton);
  roadPaidButton=document.createElement('button');roadPaidButton.textContent='Call road rescue crew ($300)';roadPaidButton.onclick=()=>requestPaidRecovery(true);roadGarageButton.after(roadPaidButton);
- if(depotRolePanel){const b=document.createElement('button');b.textContent='Road rescue fleet';b.onclick=openRoadGarage;depotRolePanel.append(b);}
+ if(depotRolePanel){const b=document.createElement('button');b.textContent='Deploy from train';b.onclick=openRoadGarage;depotRolePanel.append(b);}
 }
 
 // V64: a selectable road role is an actual independently driven vehicle,
@@ -2140,17 +2140,50 @@ function roadDriveSession(role,rig,yaw,home){
  w.dockRing.position.copy(home).y+=.1;rig.g.rotation.y=yaw;op.worksite=w;rescueOperations.push(op);activeWorksite=w;roadStandby=role;
  heldDriveKeys.clear();worksiteKeys.clear();v=0;stop();roadFreeNavigation(w,0,true);updateRoadGarageFleet();refreshEmergencyProtection();signalRefresh();updateWorksiteCamera();updateWorksiteUI();return w;
 }
+// V69: the player's mobile road fleet unloads beside the parked train,
+// rather than spawning at the fixed depot garage. NPC garage operations stay unchanged.
+function roadTrainDeployment(){
+ const carPoses=[2,1,0].map(i=>trainPose(i*10.5)).filter(([p])=>Math.abs(p.y)<=2.5);
+ if(!carPoses.length)return null;
+ const anchor=carPoses[0][0],boxes=selfRecoveryBoxes(anchor),water=new T.Box3().setFromObject(sea);
+ const rails=industryTrackSamples.filter(p=>Math.abs(p.y)<3.5&&Math.hypot(p.x-anchor.x,p.z-anchor.z)<125);
+ const groundSafe=(p,padding)=>Math.abs(p.x)<4940&&Math.abs(p.z)<4940&&
+  !(p.x>water.min.x-2&&p.x<water.max.x+2&&p.z>water.min.z-2&&p.z<water.max.z+2)&&
+  !rails.some(q=>Math.hypot(q.x-p.x,q.z-p.z)<5.2)&&
+  rescueGround(p)<.85&&selfRecoveryClear(p,boxes,padding,true)&&
+  ![...roadParkedFleet.values()].some(a=>a.rig.g.position.distanceTo(p)<4.8)&&
+  !rescueOperations.some(op=>op.road?.rig.g.position.distanceTo(p)<4.8);
+ // Prefer the loading end of the consist; progressively search both shoulders.
+ // A clear exit lane is required as well as an unobstructed unload footprint.
+ for(const [base,t] of carPoses){
+  if(Math.abs(base.y)>2.5)continue;
+  const heading=Math.atan2(t.x,t.z),side=new T.Vector3(t.z,0,-t.x).normalize(),along=new T.Vector3(t.x,0,t.z).normalize();
+  for(const offset of [7,10,13,17,22,28,35,43,52,62])for(const shift of [0,5,-5,10,-10,17,-17,25,-25])for(const sign of [1,-1]){
+   const point=base.clone().addScaledVector(side,sign*offset).addScaledVector(along,shift);point.y=0;
+   if(!groundSafe(point,2.55))continue;
+   // Face away from the railway if possible; otherwise parallel to it.
+   for(const yaw of [heading+sign*Math.PI/2,heading,heading+Math.PI,heading+sign*Math.PI/4,heading+sign*3*Math.PI/4]){
+    const forward=new T.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+    if([3,6,9,12,15].every(m=>groundSafe(point.clone().addScaledVector(forward,m),1.8)))return {point,yaw};
+   }
+  }
+ }
+ return null;
+}
+function roadHomeNearTrain(point){return [0,10.5,21].some(offset=>{const p=trainPose(offset)[0];return Math.abs(p.y)<2.5&&p.distanceTo(point)<82;});}
 function beginRoadFreeDrive(role){
- if(!roadGarage||!ROAD_ROLES[role]||!fleetOwns(role)||activeWorksite||aircraftMode||selfRecoveryMission||rescueJob||crashed||v>.25||cargoJob||depotJob||rescueOperations.some(o=>o.manualWorksite&&!o.finished)){
+ if(!ROAD_ROLES[role]||!fleetOwns(role)||activeWorksite||aircraftMode||selfRecoveryMission||rescueJob||crashed||v>.25||cargoJob||depotJob||rescueOperations.some(o=>o.manualWorksite&&!o.finished)){
   $('status').textContent='Stop a healthy train and finish any current rescue before selecting a road vehicle.';return false;
  }
- const parked=roadParkedFleet.get(role),bay=roadGarage.fleet[fleetRoadBase(role)],home=parked?.home||roadGarage.g.localToWorld(bay.point.clone()),rig=parked?.rig||roadRescueRig(role);
- let yaw;
- if(parked){yaw=parked.yaw;roadParkedFleet.delete(role);}
- else{rig.g.position.copy(bay.rig.g.getWorldPosition(new T.Vector3()));yaw=roadGarage.g.rotation.y;bay.rig.g.visible=false;}
+ const parked=roadParkedFleet.get(role),launch=!parked||!roadHomeNearTrain(parked.home)?roadTrainDeployment():null;
+ if(!parked&&!launch){if(roadGarageMenu)roadGarageMenu.style.display='none';$('status').textContent='No safe ground access beside this train. Stop on open, level track and try again.';return false;}
+ const home=launch?.point||parked.home,rig=parked?.rig||roadRescueRig(role),yaw=parked?parked.yaw:launch.yaw;
+ if(parked)roadParkedFleet.delete(role);
+ else rig.g.position.copy(home);
  if(roadGarageMenu)roadGarageMenu.style.display='none';
  const w=roadDriveSession(role,rig,yaw,home);
- $('status').textContent=parked?'Resumed '+w.roadSpec.name:'Driving '+w.roadSpec.name+' — leave the garage bay using W';return true;
+ w.message=parked?'Resumed parked vehicle. Green ring marks your train return point.':'Deployed beside your train. Drive with W/S and A/D; return to the green ring to stow.';
+ $('status').textContent=parked?'Resumed '+w.roadSpec.name:w.roadSpec.name+' deployed from your train — you have control.';return true;
 }
 function removeRoadDriveSession(w){
  const at=rescueOperations.indexOf(w.op);if(at>=0)rescueOperations.splice(at,1);
@@ -2160,10 +2193,11 @@ function removeRoadDriveSession(w){
 function parkRoadDrive(w){
  if(activeWorksite!==w||Math.abs(w.speed)>1.1){w.message='Stop before parking the road vehicle.';return false;}
  const p=w.rig.g.position;
- if(roadGarage&&p.distanceTo(w.dock)<8){disposeRescueObject(w.rig.g);disposeRescueObject(w.rig.spray);roadParkedFleet.delete(w.roadRole);}
+ const stowed=p.distanceTo(w.dock)<8&&roadHomeNearTrain(w.dock);
+ if(stowed){disposeRescueObject(w.rig.g);disposeRescueObject(w.rig.spray);roadParkedFleet.delete(w.roadRole);}
  else{w.rig.spray.visible=false;roadParkedFleet.set(w.roadRole,{rig:w.rig,yaw:w.yaw,home:w.dock.clone()});}
  removeRoadDriveSession(w);sirenOn=false;updateRoadGarageFleet();refreshEmergencyProtection();signalRefresh();
- $('status').textContent='Road vehicle parked. Return to the garage menu to resume it or select another vehicle.';return true;
+ $('status').textContent=stowed?'Road vehicle stowed aboard your train. Rail controls restored.':'Road vehicle parked here. Use Deploy road vehicle to resume it or select another vehicle.';return true;
 }
 function roadFreeCollision(p,w){
  if(Math.abs(p.x)>4950||Math.abs(p.z)>4950)return false;
@@ -2197,12 +2231,12 @@ function roadFreePriority(dt){
 function roadFreeUI(w){
  const p=w.rig.g.position,dist=Math.round(p.distanceTo(w.target)),bearing=Math.atan2(w.target.x-p.x,w.target.z-p.z),delta=Math.atan2(Math.sin(bearing-w.yaw),Math.cos(bearing-w.yaw)),direction=Math.abs(delta)<.35?'ahead':Math.abs(delta)>2.6?'behind':delta>0?'right':'left';
  worksiteTitle.textContent=w.roadSpec.name.toUpperCase()+' · '+Math.round(Math.abs(w.speed)*3.6)+' km/h';
- worksiteReadout.textContent=(w.chosen?'DISPATCH · '+(w.chosen.target.kind||'Damaged train'):'FREE DRIVE · Garage')+' · '+dist+' m '+direction;
+ worksiteReadout.textContent=(w.chosen?'DISPATCH · '+(w.chosen.target.kind||'Damaged train'):'FREE DRIVE · Train return point')+' · '+dist+' m '+direction;
  worksiteHint.textContent=w.message;
  worksiteKeysLabel.textContent='W/S drive · A/D steer · Shift creep · Space brake · R/E respond · T siren · V park';
  worksiteActionButton.textContent='R / E · Respond to incident';worksiteActionButton.disabled=false;
  worksiteLiftButton.style.display=['recovery','clearance','engineering'].includes(fleetRoadBase(w.roadRole))?'inline-block':'none';worksiteLiftButton.textContent=w.raised?'M · Lower equipment':'M · Raise equipment';
- worksiteParkButton.style.display='inline-block';worksiteParkButton.textContent='V · Park / return to train';worksiteHandoverButton.style.display='none';
+ worksiteParkButton.style.display='inline-block';worksiteParkButton.textContent=p.distanceTo(w.dock)<8&&roadHomeNearTrain(w.dock)?'V · Stow on train':'V · Park / return to train';worksiteHandoverButton.style.display='none';
 }
 
 // V65 air cargo. The same pieces that the ground loader puts in the
