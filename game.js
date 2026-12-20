@@ -228,7 +228,7 @@ function initV50(){
   try{sceneryTerrain();sceneryForest();initRain();}catch(error){console.warn('Optional scenery skipped:',error);}try{initGraphics();}catch(error){console.warn('Enhanced graphics skipped:',error);}
   const bar=document.createElement('div');bar.className='speedTrack';speedFill=document.createElement('div');bar.append(speedFill);$('speed').after(bar);
   tripPanel=document.createElement('div');tripPanel.className='tripStats';bar.after(tripPanel);
-  $('view').textContent='Camera: Chase (C)';
+  $('view').textContent='Camera: '+viewNames[view]+' (C)';
   initRailMap();const right=document.createElement('div');right.className='railRight';document.body.append(right);for(const el of [mapCard,depotHUD,ops,careerPanel,trafficPanel]){el.style.position='relative';el.style.left='auto';el.style.right='auto';el.style.top='auto';el.style.bottom='auto';el.style.maxWidth='none';el.style.boxSizing='border-box';right.append(el);}
   const settings=document.createElement('details');settings.className='railSettings';const summary=document.createElement('summary');summary.textContent='Display & driving tools';settings.append(summary);industryPanel=document.createElement('div');industryPanel.className='industryPanel';industryPanel.style.display='none';right.append(settings,industryPanel,depotHUD,ops,careerPanel,trafficPanel);
   const makeBtn=(name,fn)=>{const b=document.createElement('button');b.textContent=name;b.onclick=fn;settings.append(b);return b;};
@@ -1225,7 +1225,7 @@ function worksiteTargetMarker(w){
  w.target.copy(p);w.targetRing.position.set(p.x,p.y+.08,p.z);
 }
 function startManualWorksite(op,roadDriver=null){
- const dock=op.roadMission?op.roadMission.site.dock.clone():op.airMission?op.airMission.pad.clone():worksiteDock(),rig=roadDriver?.rig||(op.roadMission?roadRescueRig(op.roadMission.role):worksiteVehicle(op.kind)),yaw=roadDriver?roadDriver.yaw:Math.atan2(op.point.x-dock.x,op.point.z-dock.z);
+ const dock=op.restoreDock|| (op.roadMission?op.roadMission.site.dock.clone():op.airMission?op.airMission.pad.clone():worksiteDock()),rig=roadDriver?.rig||(op.roadMission?roadRescueRig(op.roadMission.role):worksiteVehicle(op.kind)),yaw=roadDriver?roadDriver.yaw:Math.atan2(op.point.x-dock.x,op.point.z-dock.z);
  if(!roadDriver)rig.g.position.copy(dock);rig.g.rotation.y=yaw;
  const w={op,rig,dock,yaw,speed:0,raised:false,items:op.parts.filter(m=>m.parent).map(m=>({m,state:'ground',kind:op.target.kind||'Recovered wreck material'})),cargo:[],transfer:null,target:op.point.clone(),targetRing:worksiteMarker(0xffcb52,1.75),dockRing:worksiteMarker(0x69e7a3,3),repairs:[],patient:null,returnReady:false,clock:0,message:'Drive the service vehicle to the marked incident.'};
  if(op.airMission||op.roadMission){w.airRecovery=true;w.roadRecovery=!!op.roadMission;
@@ -1835,9 +1835,9 @@ function selfRecoverySkip(site){
  for(const z of [-2.52,2.52])box(g,0,.85,z,3.5,1.25,.15,0x397b65);
  return g;
 }
-function beginSelfRecovery(kind){
+function beginSelfRecovery(kind,restoredSite=null){
  if(!SELF_VEHICLES[kind]||SELF_VEHICLES[kind].requires&&!fleetOwns(SELF_VEHICLES[kind].requires)||selfRecoveryMission||rescueJob||playerSignalOwner.rescueOperation||activeWorksite||aircraftMode||health===100||v>.25)return false;
- const site=selfRecoverySite();if(!site){$('status').textContent='No safe maintenance access available. Retry from another vehicle position.';return false;}
+ const site=restoredSite||selfRecoverySite();if(!site){$('status').textContent='No safe maintenance access available. Retry from another vehicle position.';return false;}
  if(selfRecoveryMenu)selfRecoveryMenu.style.display='none';
  const spec=SELF_VEHICLES[kind],rig=kind==='mammoth'?roadRescueRig('heavyCrane'):kind==='road'?roadRescueRig('recovery'):kind==='truck'?selfRecoveryTruck():worksiteVehicle('debris'),point=cars[0].position.clone(),loc=signalPosition(playerSignalOwner),yaw=Math.atan2(site.access[0].x-site.dock.x,site.access[0].z-site.dock.z);
  rig.g.position.copy(site.dock);rig.g.rotation.y=yaw;
@@ -2475,10 +2475,160 @@ function updateFleetShop(dt){
  if(fleetShopMenu?.style.display==='block'&&!fleetReady())fleetShopMenu.style.display='none';
 }
 
-// V67: a versioned, browser-local career checkpoint. Live traffic, active
-// missions and loose physics objects are rebuilt at startup, not serialized.
+// V68: serialize live world references by stable track/fleet/incident IDs.
+// Only dynamic meshes are stored; the static map and vehicle models are rebuilt.
+const checkpointXYZ=p=>p?.toArray()||null;
+const checkpointVector=p=>new T.Vector3(...(p||[0,0,0]));
+const checkpointTrack=id=>signalTracks.find(t=>t.id===id);
+const checkpointTransform=g=>({p:g.position.toArray(),q:g.quaternion.toArray(),s:g.scale.toArray()});
+function applyCheckpointTransform(g,x){if(!g||!x)return;g.position.fromArray(x.p);g.quaternion.fromArray(x.q);g.scale.fromArray(x.s);g.updateMatrixWorld(true);}
+function checkpointSite(s){return s?{anchor:checkpointXYZ(s.anchor),dock:checkpointXYZ(s.dock),dump:checkpointXYZ(s.dump),workPad:checkpointXYZ(s.workPad),access:s.access?.map(checkpointXYZ),route:s.route?.map(checkpointXYZ),cost:s.cost}:null;}
+function restoreCheckpointSite(s){
+ if(!s)return null;const site={...s,anchor:checkpointVector(s.anchor),dock:checkpointVector(s.dock),dump:checkpointVector(s.dump),workPad:checkpointVector(s.workPad||s.dump),access:(s.access||[]).map(checkpointVector),route:(s.route||[]).map(checkpointVector)};
+ site.boxes=selfRecoveryBoxes(site.anchor);return site;
+}
+function snapshotWorld(){
+ const meshes=[],ids=new Map(),track=a=>a?.signalTrack?.id||null,airKey=a=>a?.variant||a?.kind||null;
+ function meshId(m){
+  if(!m?.isMesh||!m.parent)return null;if(ids.has(m))return ids.get(m);
+  const id=meshes.length;ids.set(m,id);const mat=m.material;
+  meshes.push({geometry:m.geometry.type,params:m.geometry.parameters||{},color:mat?.color?.getHex()??0x777777,basic:!!mat?.isMeshBasicMaterial,emissive:mat?.emissive?.getHex()||0,visible:m.visible,flame:m.userData.flame,phase:m.userData.phase,heat:m.userData.heat,
+   p:m.getWorldPosition(new T.Vector3()).toArray(),q:m.getWorldQuaternion(new T.Quaternion()).toArray(),s:m.getWorldScale(new T.Vector3()).toArray(),local:checkpointTransform(m)});
+  return id;
+ }
+ const parts=ms=>(ms||[]).map(meshId).filter(x=>x!==null);
+ const targetRef=(kind,target)=>kind==='incident'?target?.id:kind==='bot'?bots.indexOf(target):kind==='player'?'player':null;
+ const incidents=incidentList().map(e=>({id:e.id,kind:e.kind,track:incidentTrack(e)?.id,at:e.at,major:!!e.major,remaining:e.remaining,age:e.age,nearAge:e.nearAge,automatic:!!e.automatic,playerClaim:!!e.playerClaim,claimAway:e.claimAway,group:checkpointTransform(e.g),parts:parts(e.g.children)}));
+ const traffic=bots.map(b=>({type:b.type,d:b.d,reverse:b.reverse,branch:track(b.branchRoute),q:b.q,dir:b.dir,roles:b.roles,progress:b.progress,siding:track(b.siding),depot:b.depot?{track:track(b.depot.track),progress:b.depot.progress}:null,turn:b.turn,v:b.v,speed:b.speed,wait:b.wait,lastStop:b.lastStop,wrecked:!!b.wrecked,wreckAge:b.wreckAge,recovery:b.recovery,autoRecovery:b.autoRecovery,playerClaim:b.playerClaim,claimAway:b.claimAway,finished:b.finished,hornSiding:track(b.hornSiding),hornRemaining:Math.max(0,(b.hornUntil||0)-signalDispatchTime),parts:parts(b.debris),cars:b.cars.map(checkpointTransform)}));
+ const rail={d,bt,routeChoice,reverse,reverseGear,turn,turnRequested,camera:checkpointTransform(camera),tripElapsed,peakSpeed,dispatchClock,trafficEnabled,served:[...regionalStops,...internationalStops].map(st=>!!st.served),depot:depotRide?{track:track(depotRide.track),progress:depotRide.progress}:null,depotChoice,siding:playerSiding?{track:track(playerSiding.siding),progress:playerSiding.progress}:null,sidingRequested,recyclingSidingRequested,v,power,brake,health,crashed,fuel,doors,dwell,passengers,next,parkingBrake,view,paused,manualLights,cargoLoaded,trip,cars:cars.map(checkpointTransform),parts:parts(playerDebris),depotJob,cargoJob:cargoJob?{site:cargoSites.indexOf(cargoJob.site),destination:cargoSites.indexOf(cargoJob.destination),loading:cargoJob.loading,remaining:cargoJob.remaining}:null,rescueJob};
+ const aircraft=Object.entries(playerAircraftFleet).map(([key,a])=>({key,kind:a.kind,variant:a.variant,pose:checkpointTransform(a.rig.root),yaw:a.yaw,speed:a.speed,target:a.target,landed:a.landed,landing:a.landing||null}));
+ const parked=[...roadParkedFleet].map(([role,a])=>({role,pose:checkpointTransform(a.rig.g),yaw:a.yaw,home:checkpointXYZ(a.home)}));
+ const w=activeWorksite;
+ let work=null;
+ if(w){
+  work={mode:w.roadFreeDrive?'road':w.selfRecovery?'self':'work',kind:w.kind,role:w.roadRole||w.op.roadMission?.role,pose:checkpointTransform(w.rig.g),dock:checkpointXYZ(w.dock),yaw:w.yaw,speed:w.speed,raised:w.raised,returnReady:w.returnReady,clock:w.clock,message:w.message,site:checkpointSite(w.site),priorityCleared:w.priorityCleared,storedPieces:w.storedPieces,
+   request:w.op.request,target:targetRef(w.op.request,w.op.target),source:w.op.source,air:!!w.op.airMission,road:!!w.op.roadMission,freeReturn:w.freeReturn?{role:w.freeReturn.role,home:checkpointXYZ(w.freeReturn.home)}:null,
+   items:w.items.map(b=>({state:b.state==='lifting'||b.state==='unloading'?'carried':b.state,stored:b.stored,kind:b.kind,m:meshId(b.m),car:b.car,point:checkpointXYZ(b.point),pieces:parts(b.pieces)})),
+   repairs:w.repairs.map(r=>({progress:r.progress,done:r.done,pose:checkpointTransform(r.g)})),patient:w.patient?{carried:w.patient.carried,pose:checkpointTransform(w.patient.g)}:null,
+   skip:w.airSkip?checkpointTransform(w.airSkip):w.skip?checkpointTransform(w.skip):null};
+ }
+ let airMission=null;
+ if(airManualMission){
+  const m=airManualMission,c=m.cargo;
+  airMission={key:airKey(m.aircraft),kind:m.kind,target:targetRef(m.kind,m.target),pad:checkpointXYZ(m.pad),ready:m.ready,cargo:c?{basket:checkpointTransform(c.basket),world:checkpointXYZ(c.basket.getWorldPosition(new T.Vector3())),items:c.items.slice(c.index||0).map(i=>({m:meshId(i.m),kind:i.kind})).filter(i=>i.m!==null),stage:c.stage,elapsed:c.elapsed,reward:c.reward,from:checkpointXYZ(c.from),delivery:checkpointXYZ(c.delivery)}:null};
+ }
+ const salvage=salvageCargo.map(i=>({m:meshId(i.mesh),kind:i.kind,inTransfer:salvageDelivery?.active?.mesh===i.mesh})).filter(i=>i.m!==null);
+ const trucks=worksTrucks.map(t=>({point:checkpointXYZ(t.g.position),parts:parts(t.loads)}));
+ const scrap=worksScrap.map(i=>({m:meshId(i.mesh),kind:i.kind,t:i.t})).filter(i=>i.m!==null);
+ const dispatch=rescueOperations.filter(o=>!o.finished&&!o.manualWorksite&&!o.airMission).map(o=>({request:o.request,target:targetRef(o.request,o.target),auto:o.auto,source:o.source}));
+ return {version:1,rail,weather:{clock,weather,weatherTimer,weatherLock},incidentState:{incidentClock,activeIncidentSeconds,nextMajorAt,majorPending,majorRetry,majorLaunched,incidentSequence,incidentsEnabled,selected:emergency?.id,focus:incidentFocus?.id,lastTrack:lastIncidentTrack?.id},incidents,traffic,queue:branchServiceQueue.map(j=>({route:track(j.route),roles:j.roles,reverse:j.reverse,delay:j.delay})),
+  aircraft,activeAir:aircraftMode?airKey(playerAircraft):null,roadStandby,parked,work,airMission,salvage,salvageUnloading:!!salvageDelivery,scrap,trucks,dispatch,sirenOn,task:taskIncident?{id:taskIncident.id,step:taskStep,work:taskWork?{...taskWork,drag:null}:null,open:taskPanel.style.display==='block'}:null,meshes};
+}
+function createCheckpointMesh(x){
+ const p=x.params||{};let g;
+ switch(x.geometry){
+ case 'BoxGeometry':g=new T.BoxGeometry(p.width,p.height,p.depth);break;
+ case 'ConeGeometry':g=new T.ConeGeometry(p.radius,p.height,p.radialSegments,p.heightSegments,p.openEnded,p.thetaStart,p.thetaLength);break;
+ case 'CylinderGeometry':g=new T.CylinderGeometry(p.radiusTop,p.radiusBottom,p.height,p.radialSegments,p.heightSegments,p.openEnded,p.thetaStart,p.thetaLength);break;
+ case 'IcosahedronGeometry':g=new T.IcosahedronGeometry(p.radius,p.detail);break;
+ case 'SphereGeometry':g=new T.SphereGeometry(p.radius,p.widthSegments,p.heightSegments,p.phiStart,p.phiLength,p.thetaStart,p.thetaLength);break;
+ default:g=new T.BoxGeometry(1,1,1);
+ }
+ const m=new T.Mesh(g,x.basic?new T.MeshBasicMaterial({color:x.color}):new T.MeshStandardMaterial({color:x.color,emissive:x.emissive||0}));scene.add(m);applyCheckpointTransform(m,x);m.visible=x.visible!==false;
+ if(x.flame){m.userData.flame=true;m.userData.phase=x.phase||0;m.userData.heat=x.heat??1;}return m;
+}
+function restoreWorld(s){
+ if(!s||s.version!==1||!s.rail||!Array.isArray(s.meshes)||!Array.isArray(s.incidents)||!Array.isArray(s.traffic))return false;
+ const rr=s.rail,meshes=s.meshes.map(createCheckpointMesh),parts=a=>(a||[]).map(i=>meshes[i]).filter(Boolean),route=id=>checkpointTrack(id)?.route;
+ const attach=(m,hold,id,slot=null)=>{if(!m||!hold)return;hold.add(m);applyCheckpointTransform(m,s.meshes[id].local);if(slot){m.position.copy(slot);m.rotation.set(0,0,0);}m.updateMatrixWorld(true);};
+ const restoreCars=(list,poses)=>list.forEach((g,i)=>applyCheckpointTransform(g,poses?.[i]));
+ const clearGenerated=ms=>{for(const m of ms){const at=wrecks.indexOf(m);if(at>=0)wrecks.splice(at,1);disposeRescueObject(m);}};
+ selectRoute(rr.routeChoice||0);d=rr.d;bt=rr.bt;reverse=!!rr.reverse;reverseGear=!!rr.reverseGear;turn=rr.turn||null;turnRequested=!!rr.turnRequested;depotChoice=rr.depotChoice||0;depotRide=rr.depot&&route(rr.depot.track)?{track:route(rr.depot.track),progress:rr.depot.progress}:null;playerSiding=rr.siding&&route(rr.siding.track)?{siding:route(rr.siding.track),progress:rr.siding.progress}:null;
+ sidingRequested=!!rr.sidingRequested;recyclingSidingRequested=!!rr.recyclingSidingRequested;health=rr.health;crashed=!!rr.crashed;fuel=rr.fuel;doors=!!rr.doors;dwell=rr.dwell;passengers=rr.passengers;next=rr.next;parkingBrake=!!rr.parkingBrake;view=rr.view||0;paused=!!rr.paused;manualLights=!!rr.manualLights;trip=rr.trip||0;tripElapsed=rr.tripElapsed||0;peakSpeed=rr.peakSpeed||0;dispatchClock=rr.dispatchClock??20;trafficEnabled=rr.trafficEnabled!==false;[...regionalStops,...internationalStops].forEach((st,i)=>{st.served=!!rr.served?.[i];});if(rr.camera)applyCheckpointTransform(camera,rr.camera);
+ cargoLoaded=!!rr.cargoLoaded;for(const m of cargoMeshes)if(m.userData.cargoPayload)m.visible=cargoLoaded;
+ depotJob=rr.depotJob||null;cargoJob=rr.cargoJob&&cargoSites[rr.cargoJob.site]&&cargoSites[rr.cargoJob.destination]?{...rr.cargoJob,site:cargoSites[rr.cargoJob.site],destination:cargoSites[rr.cargoJob.destination]}:null;
+ restoreCars(cars,rr.cars);
+ if(crashed){wreckTrain(cars);clearGenerated(playerDebris.splice(0));restoreCars(cars,rr.cars);}else if(health<100){markCrashCar(cars[0],playerSignalOwner,false,reverseGear?-1:1);attachCrashSmoke(cars[0],playerSignalOwner,.55);}
+ playerDebris.push(...parts(rr.parts));wrecks.push(...playerDebris);
+ for(const b of bots)for(const g of b.cars)disposeRescueObject(g);bots.length=0;branchServiceQueue.length=0;
+ for(const x of s.traffic){
+  if(!allRoles.includes(x.type))continue;
+  const b=makeBot([x.type],{d:x.d,reverse:x.reverse,branchRoute:route(x.branch),q:x.q,dir:x.dir,roles:x.roles,progress:x.progress,siding:route(x.siding),depot:x.depot&&route(x.depot.track)?{track:route(x.depot.track),progress:x.depot.progress}:null,turn:x.turn||null});
+  Object.assign(b,{v:x.v,speed:x.speed,wait:x.wait,lastStop:x.lastStop,wreckAge:x.wreckAge,recovery:x.recovery,autoRecovery:x.autoRecovery,playerClaim:x.playerClaim,claimAway:x.claimAway,finished:x.finished,hornSiding:route(x.hornSiding),hornUntil:signalDispatchTime+(x.hornRemaining||0)});restoreCars(b.cars,x.cars);
+  if(x.wrecked){b.recoveryPaint=new Map();for(const g of b.cars)g.traverse(m=>{if(m.isMesh)b.recoveryPaint.set(m,m.material);});b.wrecked=true;clearGenerated(wreckTrain(b.cars,b));restoreCars(b.cars,x.cars);b.debris=parts(x.parts);wrecks.push(...b.debris);}
+  bots.push(b);
+ }
+ for(const j of s.queue||[])branchServiceQueue.push({...j,route:route(j.route)||null});
+ for(const e of [...incidentList()])removeIncident(e);incidentRegistry=[];emergency=null;incidentFocus=null;
+ for(const x of s.incidents){const t=checkpointTrack(x.track);if(!t)continue;const g=new T.Group();scene.add(g);applyCheckpointTransform(g,x.group);
+  // Reattach the original pieces, leaving carried/stored pieces in their saved holds below.
+  for(const id of x.parts||[])attach(meshes[id],g,id);
+  incidentRegistry.push({...x,track:t,lane:t.id==='reverse',g});
+ }
+ const ist=s.incidentState||{};incidentClock=ist.incidentClock??9;activeIncidentSeconds=ist.activeIncidentSeconds??0;nextMajorAt=ist.nextMajorAt??MAJOR_INTERVAL;majorPending=ist.majorPending||0;majorRetry=ist.majorRetry||0;majorLaunched=ist.majorLaunched||0;incidentSequence=Math.max(ist.incidentSequence||0,...incidentRegistry.map(e=>e.id));incidentsEnabled=ist.incidentsEnabled!==false;lastIncidentTrack=checkpointTrack(ist.lastTrack);emergency=incidentRegistry.find(e=>e.id===ist.selected)||incidentRegistry[0]||null;incidentFocus=incidentRegistry.find(e=>e.id===ist.focus)||null;
+ const findTarget=(kind,id)=>kind==='incident'?incidentRegistry.find(e=>e.id===id):kind==='bot'?bots[id]:kind==='player'?playerSignalOwner:null;
+ for(const x of s.aircraft||[]){if(!['plane','helicopter'].includes(x.kind)||x.variant&&!fleetOwns(x.variant))continue;const rig=fleetAirRig(x.kind,x.variant);applyCheckpointTransform(rig.root,x.pose);playerAircraftFleet[x.key]={kind:x.kind,variant:x.variant,spec:FLEET_AIR[x.variant]||null,rig,yaw:x.yaw,speed:x.speed,target:x.target,landed:x.landed,landing:x.landing};}
+ playerAircraft=playerAircraftFleet[s.activeAir]||null;aircraftMode=!!playerAircraft;rescueRole=aircraftMode||rescueRole;
+ for(const x of s.parked||[]){if(!ROAD_ROLES[x.role]||!fleetOwns(x.role))continue;const rig=roadRescueRig(x.role);applyCheckpointTransform(rig.g,x.pose);roadParkedFleet.set(x.role,{rig,yaw:x.yaw,home:checkpointVector(x.home)});}
+ if(s.roadStandby&&ROAD_ROLES[s.roadStandby])roadStandby=s.roadStandby;
+ const hold=playerSalvageHold();
+ if(hold)for(const x of s.salvage||[]){const m=meshes[x.m];if(!m)continue;attach(m,hold,x.m,x.inTransfer?salvageSlot(salvageCargo.length):null);salvageCargo.push({mesh:m,kind:x.kind});}
+ if(s.salvageUnloading&&salvageCargo.length)salvageDelivery={items:salvageCargo.slice(),elapsed:0,index:0,active:null};
+ if(recyclingWorks)for(const x of s.scrap||[]){const m=meshes[x.m];if(!m)continue;attach(m,recyclingWorks.yard,x.m);worksScrap.push({mesh:m,kind:x.kind,t:x.t});}
+ if(recyclingWorks)for(const t of s.trucks||[]){const loads=parts(t.parts);if(loads.length)autoSalvageTruck({workPad:checkpointVector(t.point),partsStart:loads.map(m=>({m}))});}
+ const am=s.airMission;
+ if(am&&playerAircraftFleet[am.key]){
+  const a=playerAircraftFleet[am.key],target=findTarget(am.kind,am.target);
+  if(am.cargo){
+   const x=am.cargo,basket=airCargoBasket(checkpointVector(x.world)),c={basket,items:x.items.map(i=>({m:meshes[i.m],kind:i.kind})).filter(i=>i.m),stage:x.stage,elapsed:x.elapsed||0,reward:x.reward,index:0,from:x.from?checkpointVector(x.from):null,delivery:x.delivery?checkpointVector(x.delivery):null,lines:null,canopy:null,transfer:null};
+   basket.quaternion.fromArray(x.basket.q);
+   for(const i of x.items)attach(meshes[i.m],basket,i.m);
+   airManualMission={aircraft:a,kind:am.kind,target:null,pad:checkpointVector(am.pad),ready:true,completed:false,cargo:c};playerAircraft=a;aircraftMode=true;
+   if(c.stage==='carrying'||c.stage==='hoisting'){c.stage='carrying';a.rig.root.add(basket);basket.position.copy(airCargoOffset(a));basket.rotation.set(0,0,0);airCargoSling(c);updateCargoSling(airManualMission);}
+  }else if(target){reserveAirManual({kind:am.kind,target},a,checkpointVector(am.pad),true);playerAircraft=a;}
+ }
+ const x=s.work;
+ if(x){
+  let w=null;aircraftMode=false;v=0;
+  if(x.mode==='road'&&ROAD_ROLES[x.role]&&fleetOwns(x.role)){const rig=roadRescueRig(x.role);applyCheckpointTransform(rig.g,x.pose);w=roadDriveSession(x.role,rig,x.yaw,checkpointVector(x.dock));}
+  else if(x.mode==='self'){if(beginSelfRecovery(x.kind,restoreCheckpointSite(x.site)))w=activeWorksite;}
+  else if(x.mode==='work'){
+   const target=findTarget(x.request,x.target);
+   if(target){
+    let op=x.air?airManualMission?.op:null;
+    if(!op){const data=rescueTargetFor(x.request,target),dock=checkpointVector(x.dock);op={...data,request:x.request,target,auto:false,source:x.source,phase:'manual',age:0,stage:0,rail:null,heli:null,crew:[],finished:false,workTime:15,partsStart:[],workPad:dock.clone(),pad:dock.clone()};if(x.road)op.roadMission={role:x.role,site:restoreCheckpointSite(x.site)};target.rescueOperation=op;rescueOperations.push(op);}
+    op.restoreDock=checkpointVector(x.dock);op.parts=x.items.map(i=>meshes[i.m]).filter(Boolean);w=startManualWorksite(op);
+    if(x.freeReturn)w.freeReturn={role:x.freeReturn.role,home:checkpointVector(x.freeReturn.home)};
+   }
+  }
+  if(w){
+   applyCheckpointTransform(w.rig.g,x.pose);w.yaw=x.yaw;w.speed=x.speed;w.raised=!!x.raised;w.returnReady=!!x.returnReady;w.clock=x.clock||0;w.message=x.message||w.message;w.priorityCleared=x.priorityCleared||0;
+   const skip=w.airSkip||w.skip;if(skip&&x.skip)applyCheckpointTransform(skip,x.skip);
+   if(x.mode==='self'){
+    w.items=x.items.map(i=>({car:i.car,point:checkpointVector(i.point),pieces:parts(i.pieces),state:i.state}));w.cargo=w.items.filter(i=>i.state==='carried');w.storedPieces=x.storedPieces||0;
+    for(const [k,b] of w.items.entries()){for(const [j,id] of x.items[k].pieces.entries()){const m=meshes[id];if(b.state==='carried')attach(m,w.rig.hold,id,new T.Vector3((j%3-1)*.38,.25+Math.floor(j/6)*.2,(Math.floor(j/3)%3-1)*.35));else if(b.state==='stored')attach(m,w.skip,id);}}
+   }else if(x.mode==='work'){
+    w.items=x.items.filter(i=>meshes[i.m]).map(i=>({m:meshes[i.m],state:i.state,stored:!!i.stored,kind:i.kind}));w.op.partsStart=w.items;w.cargo=w.items.filter(i=>i.state==='carried');
+    for(const i of x.items){const m=meshes[i.m];if(i.state==='stored'&&w.airRecovery)attach(m,w.airSkip,i.m);else if(i.state==='carried'){const n=w.cargo.findIndex(b=>b.m===m);attach(m,w.rig.hold,i.m,new T.Vector3((n%2-.5)*.83,.23+Math.floor(n/2)*.24,.05));}}
+   }
+   for(const [i,r] of w.repairs.entries()){const old=x.repairs[i];if(old){r.progress=old.progress;r.done=old.done;applyCheckpointTransform(r.g,old.pose);if(r.done)r.lamp.material=new T.MeshStandardMaterial({color:0x63e0a1,emissive:0x176c43});}}
+   if(w.patient&&!x.patient){disposeRescueObject(w.patient.g);w.patient=null;}
+   if(w.patient&&x.patient){w.patient.carried=x.patient.carried;if(w.patient.carried)w.rig.hold.add(w.patient.g);applyCheckpointTransform(w.patient.g,x.patient.pose);}
+   if(w.op.kind==='fire')for(const item of s.incidents.find(i=>i.id===x.target)?.parts||[]){const m=meshes[item],old=s.meshes[item];if(m?.userData.flame){m.userData.heat=old.heat??1;m.visible=old.visible!==false;}}
+   if(w.selfRecovery)selfRecoveryTarget(w);else if(!w.roadFreeDrive)worksiteTargetMarker(w);
+  }
+ }
+ rescueJob=rr.rescueJob||null;
+ for(const op of s.dispatch||[]){const target=findTarget(op.request,op.target);if(target&&!target.rescueOperation)startRescueOperation(op.request,target,!!op.auto,['dispatch-road','player-rail','player-air'].includes(op.source)?op.source:'dispatch');}
+ if(rescueJob&&!playerSignalOwner.rescueOperation)startRescueOperation('player',playerSignalOwner,false);
+ if(s.task?.open&&!activeWorksite&&!aircraftMode){const e=findTarget('incident',s.task.id);if(e){emergency=e;taskIncident=e;taskStep=s.task.step||0;taskWork=s.task.work;renderIncidentTasks();}}
+ v=rr.v;power=rr.power;brake=rr.brake;const t=s.weather||{};clock=t.clock??clock;weather=t.weather??weather;weatherTimer=t.weatherTimer??weatherTimer;weatherLock=!!t.weatherLock;sirenOn=!!s.sirenOn;
+ $('view').textContent='Camera: '+viewNames[view]+' (C)';$('doors').textContent=doors?'Close doors':'Open doors';updateRecyclingRouteButtons();updateRoadGarageFleet();refreshEmergencyProtection();signalRefresh();updateIncidentBoard();updateWorksiteCamera();if(aircraftMode)airCamera(playerAircraft);return true;
+}
+
+// Browser-local career and live-world checkpoint; V67 saves remain readable.
 const PROGRESS_KEY='railworks-progress-v67';
-let progressReady=false,progressLastPayload='',progressLastSaved=0,progressButton=null,progressStatus=null;
+let progressRestoreFailed=false,progressWorldRestored=false,progressReady=false,progressLastPayload='',progressLastSaved=0,progressButton=null,progressStatus=null;
 function progressCount(value,fallback=0,max=Number.MAX_SAFE_INTEGER){
  return Number.isFinite(value)?Math.max(0,Math.min(max,Math.floor(value))):fallback;
 }
@@ -2489,7 +2639,8 @@ function progressSnapshot(){
   owned:[...fleetOwned].filter(id=>fleetCatalog[id]).sort(),
   career:{stops:progressCount(careerStops),xp:progressCount(careerXP),perfect:progressCount(perfectStops),cargoTrips:progressCount(cargoTrips),passengers:progressCount(delivered),mission:progressCount(mission,0,missions.length-1),missionStops:progressCount(completed),rescues:progressCount(rescues),majorResolved:progressCount(majorCompleted),distance:progressCount(odometer),engineUpgrade:progressCount(upgrade,0,3)},
   recycling:{received:progressCount(worksReceived),processed:progressCount(worksProcessed),built:progressCount(worksBuilt),material:progressCount(worksMaterial+(worksBuild?4:0))},
-  train:{model:playerModel,variant:fleetTrainSelection,network:careerNetwork,freeDrive:!!freeDrive}
+  train:{model:playerModel,variant:fleetTrainSelection,network:careerNetwork,freeDrive:!!freeDrive},
+  world:snapshotWorld()
  };
 }
 function progressTimestamp(ms){
@@ -2500,15 +2651,15 @@ function updateProgressStatus(manual=false){
  progressStatus.textContent=progressLastSaved?(manual?'Progress saved · ':'Auto-saved · ')+progressTimestamp(progressLastSaved):'No save yet · local browser';
 }
 function saveGameProgress(force=false,manual=false){
- if(!progressReady)return false;
- const payload=progressSnapshot(),serialized=JSON.stringify(payload);
- if(!force&&serialized===progressLastPayload)return true;
+ if(!progressReady||progressRestoreFailed&&!manual)return false;
  try{
+  const payload=progressSnapshot(),serialized=JSON.stringify(payload);
+  if(!force&&serialized===progressLastPayload)return true;
   const stamp=Date.now(),record=JSON.stringify({...payload,savedAt:stamp});
   localStorage.setItem(PROGRESS_KEY,record);
   if(manual&&localStorage.getItem(PROGRESS_KEY)!==record)throw Error('Save verification failed');
-  progressLastPayload=serialized;progressLastSaved=stamp;updateProgressStatus(manual);
-  if(manual){$('status').textContent='Progress saved in this browser. Restarting returns you to the depot with your saved career and fleet.';}
+  progressRestoreFailed=false;progressLastPayload=serialized;progressLastSaved=stamp;updateProgressStatus(manual);
+  if(manual){$('status').textContent='Progress saved in this browser — location, vehicle and active emergencies included.';}
   return true;
  }catch{
   if(progressStatus)progressStatus.textContent='Save unavailable · browser storage blocked';
@@ -2535,7 +2686,7 @@ function loadGameProgress(){
  mission=progressCount(c.mission,mission,missions.length-1);completed=progressCount(c.missionStops,completed,missions[mission].stops-1);
  rescues=progressCount(c.rescues,rescues);majorCompleted=progressCount(c.majorResolved,majorCompleted);odometer=progressCount(c.distance,odometer);upgrade=progressCount(c.engineUpgrade,upgrade,3);
  worksReceived=progressCount(r.received,worksReceived);worksProcessed=progressCount(r.processed,worksProcessed);worksBuilt=progressCount(r.built,worksBuilt);worksMaterial=progressCount(r.material,worksMaterial);
- restoreProgressTrain(raw.train);progressLastSaved=progressCount(raw.savedAt);progressLastPayload=JSON.stringify(progressSnapshot());return true;
+ restoreProgressTrain(raw.train);if(raw.world){try{progressWorldRestored=restoreWorld(raw.world);}catch(error){progressRestoreFailed=true;console.warn('World checkpoint could not be fully restored:',error);}}progressLastSaved=progressCount(raw.savedAt);progressLastPayload=JSON.stringify(progressSnapshot());return true;
 }
 function manualSaveProgress(){
  // Keep the legacy keys synchronized for earlier releases. The complete
@@ -2546,9 +2697,10 @@ function initProgressSave(){
  progressButton=$('saveProgress');progressStatus=$('saveProgressStatus');
  progressButton.onclick=manualSaveProgress;progressButton.disabled=false;
  const restored=loadGameProgress();progressReady=true;
- if(restored){updateProgressStatus(false);$('status').textContent='Saved career restored. Depart the depot when ready.';}
+ if(restored){updateProgressStatus(false);if(progressRestoreFailed){progressStatus.textContent='World restore incomplete · autosave paused';$('status').textContent='Some saved world data could not be restored. Your previous save is preserved until you manually save again.';}else $('status').textContent=progressWorldRestored?'Saved world restored — continue where you left off.':'Saved career restored. Depart the depot when ready.';}
  else{saveGameProgress(true);updateProgressStatus(false);}
  addEventListener('pagehide',()=>saveGameProgress(true));
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)saveGameProgress(true);});
  // A convenient Save button is also present while paused or flying.
 }
 
