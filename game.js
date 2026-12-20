@@ -2662,7 +2662,7 @@ function restoreWorld(s){
 
 // Browser-local career and live-world checkpoint; V67 saves remain readable.
 const PROGRESS_KEY='railworks-progress-v67';
-let progressRestoreFailed=false,progressWorldRestored=false,progressReady=false,progressLastPayload='',progressLastSaved=0,progressButton=null,progressStatus=null;
+let forceRestartAwaitingWrite=false,progressRestoreFailed=false,progressWorldRestored=false,progressReady=false,progressLastPayload='',progressLastSaved=0,progressButton=null,progressStatus=null;
 function progressCount(value,fallback=0,max=Number.MAX_SAFE_INTEGER){
  return Number.isFinite(value)?Math.max(0,Math.min(max,Math.floor(value))):fallback;
 }
@@ -2684,15 +2684,19 @@ function updateProgressStatus(manual=false){
  if(!progressStatus)return;
  progressStatus.textContent=progressLastSaved?(manual?'Progress saved · ':'Auto-saved · ')+progressTimestamp(progressLastSaved):'No save yet · local browser';
 }
+function clearForceRestartFlag(){
+ if(!forceRestartAwaitingWrite)return;
+ try{const url=new URL(location.href);url.searchParams.delete('forceRestart');history.replaceState(history.state,'',url.href);forceRestartAwaitingWrite=false;}catch{}
+}
 function saveGameProgress(force=false,manual=false){
  if(!progressReady||progressRestoreFailed&&!manual)return false;
  try{
   const payload=progressSnapshot(),serialized=JSON.stringify(payload);
-  if(!force&&serialized===progressLastPayload)return true;
+  if(!force&&!forceRestartAwaitingWrite&&serialized===progressLastPayload)return true;
   const stamp=Date.now(),record=JSON.stringify({...payload,savedAt:stamp});
   localStorage.setItem(PROGRESS_KEY,record);
-  if(manual&&localStorage.getItem(PROGRESS_KEY)!==record)throw Error('Save verification failed');
-  progressRestoreFailed=false;progressLastPayload=serialized;progressLastSaved=stamp;updateProgressStatus(manual);
+  if((manual||forceRestartAwaitingWrite)&&localStorage.getItem(PROGRESS_KEY)!==record)throw Error('Save verification failed');
+  progressRestoreFailed=false;progressLastPayload=serialized;progressLastSaved=stamp;clearForceRestartFlag();updateProgressStatus(manual);
   if(manual){$('status').textContent='Progress saved in this browser — location, vehicle and active emergencies included.';}
   return true;
  }catch{
@@ -2710,7 +2714,7 @@ function restoreProgressTrain(saved){
  else if(model==='Standard'){routeButtons[n===1?1:n===3?2:n===4?3:0].onclick();}
  if(typeof saved.freeDrive==='boolean'){freeDrive=saved.freeDrive;modeButton.textContent=freeDrive?(isDutyVehicle()?'Mode: Rescue':'Mode: Just Drive'):'Mode: Career';}
 }
-function loadGameProgress(){
+function loadGameProgress(skipWorld=false){
  let raw;
  try{raw=JSON.parse(localStorage.getItem(PROGRESS_KEY)||'null');}catch{return false;}
  if(!raw||raw.version!==1||!Array.isArray(raw.owned)||!Number.isFinite(raw.wallet)||raw.wallet<0)return false;
@@ -2720,7 +2724,7 @@ function loadGameProgress(){
  mission=progressCount(c.mission,mission,missions.length-1);completed=progressCount(c.missionStops,completed,missions[mission].stops-1);
  rescues=progressCount(c.rescues,rescues);majorCompleted=progressCount(c.majorResolved,majorCompleted);odometer=progressCount(c.distance,odometer);upgrade=progressCount(c.engineUpgrade,upgrade,3);
  worksReceived=progressCount(r.received,worksReceived);worksProcessed=progressCount(r.processed,worksProcessed);worksBuilt=progressCount(r.built,worksBuilt);worksMaterial=progressCount(r.material,worksMaterial);
- restoreProgressTrain(raw.train);if(raw.world){try{progressWorldRestored=restoreWorld(raw.world);}catch(error){progressRestoreFailed=true;console.warn('World checkpoint could not be fully restored:',error);}}progressLastSaved=progressCount(raw.savedAt);progressLastPayload=JSON.stringify(progressSnapshot());return true;
+ restoreProgressTrain(raw.train);if(raw.world&&!skipWorld){try{progressWorldRestored=restoreWorld(raw.world);}catch(error){progressRestoreFailed=true;console.warn('World checkpoint could not be fully restored:',error);}}progressLastSaved=progressCount(raw.savedAt);progressLastPayload=JSON.stringify(progressSnapshot());return true;
 }
 function manualSaveProgress(){
  // Keep the legacy keys synchronized for earlier releases. The complete
@@ -2730,8 +2734,21 @@ function manualSaveProgress(){
 function initProgressSave(){
  progressButton=$('saveProgress');progressStatus=$('saveProgressStatus');
  progressButton.onclick=manualSaveProgress;progressButton.disabled=false;
- const restored=loadGameProgress();progressReady=true;
- if(restored){updateProgressStatus(false);if(progressRestoreFailed){progressStatus.textContent='World restore incomplete · autosave paused';$('status').textContent='Some saved world data could not be restored. Your previous save is preserved until you manually save again.';}else $('status').textContent=progressWorldRestored?'Saved world restored — continue where you left off.':'Saved career restored. Depart the depot when ready.';}
+ // The one-shot URL flag is handled before any saved world is restored.
+ // It also works when the previous world failed to initialize. Career and
+ // ownership data remain intact, while the default depot world is retained.
+ const forceFresh=new URLSearchParams(location.search||'').get('forceRestart')==='1';
+ forceRestartAwaitingWrite=forceFresh;const restored=loadGameProgress(forceFresh);progressReady=true;
+ if(forceFresh){
+  const saved=saveGameProgress(true);
+  if(saved){
+   $('status').textContent='World restarted at the depot. Career, credits and purchased vehicles kept.';
+  }else{
+   // Retain the restart flag so another reload cannot restore the old world
+   // while browser storage is unavailable.
+   $('status').textContent='Fresh world started at the depot. Browser storage is unavailable; the previous checkpoint was not replaced.';
+  }
+ }else if(restored){updateProgressStatus(false);if(progressRestoreFailed){progressStatus.textContent='World restore incomplete · autosave paused';$('status').textContent='Some saved world data could not be restored. Your previous save is preserved until you manually save again.';}else $('status').textContent=progressWorldRestored?'Saved world restored — continue where you left off.':'Saved career restored. Depart the depot when ready.';}
  else{saveGameProgress(true);updateProgressStatus(false);}
  addEventListener('pagehide',()=>saveGameProgress(true));
  document.addEventListener('visibilitychange',()=>{if(document.hidden)saveGameProgress(true);});
